@@ -272,39 +272,45 @@ if (kontrola_prihlaseni() == "OK")
                     }
                 }
 
-                $currentYear = (int)$_POST['vybrany_rok'];
-                $prevWeek = null;
-
                 if (!$isRestrictedCalendarUser && isset($_POST['tydenni_smena']) && is_array($_POST['tydenni_smena'])) {
-                foreach ($_POST['tydenni_smena'] as $week => $smena_tydne) {
-                    $trasa_tydne = $_POST['tydenni_trasa'][$week] ?? '';
-                    $last_smena = $_POST['last_tydni_smena'][$week] ?? '';
-                    $last_trasa = $_POST['last_tydni_trasa'][$week] ?? '';
-
-                    if ($prevWeek !== null && $week < $prevWeek) {
-                        $currentYear++;
+                    // Na přelomu roku může týden patřit do jiného roku než vybraný měsíc.
+                    $firstDay = new DateTimeImmutable(
+                        sprintf('%04d-%02d-01', (int)$_POST['vybrany_rok'], (int)$_POST['vybrany_mesic']),
+                        new DateTimeZone('Europe/Prague')
+                    );
+                    $lastDay = $firstDay->modify('last day of this month');
+                    $weekYears = [];
+                    for ($monday = $firstDay->modify('monday this week'); $monday <= $lastDay; $monday = $monday->modify('+1 week')) {
+                        $weekYears[(int)$monday->format('W')] = (int)$monday->format('o');
                     }
 
-                    if ($smena_tydne != $last_smena || $trasa_tydne != $last_trasa) {
-                        if ($smena_tydne === '' && $trasa_tydne === '') {
-                            $stmt = $conn->prepare("DELETE FROM plan_smen WHERE rok=? AND tyden=? AND jmeno=?");
-                            $stmt->bind_param("iis", $currentYear, $week, $_POST['id_zam']);
-                            $stmt->execute();
-                            $stmt->close();
-                        } else {
-                            $stmt = $conn->prepare(
-                                "INSERT INTO plan_smen (rok, tyden, smena, trasa, jmeno)
-                                VALUES (?, ?, ?, ?, ?)
-                                ON DUPLICATE KEY UPDATE smena=VALUES(smena), trasa=VALUES(trasa)"
-                            );
-                            $stmt->bind_param("iisss", $currentYear, $week, $smena_tydne, $trasa_tydne, $_POST['id_zam']);
-                            $stmt->execute();
-                            $stmt->close();
+                    foreach ($_POST['tydenni_smena'] as $week => $smena_tydne) {
+                        if (!isset($weekYears[$week])) {
+                            continue;
+                        }
+                        $currentYear = $weekYears[$week];
+                        $trasa_tydne = $_POST['tydenni_trasa'][$week] ?? '';
+                        $last_smena = $_POST['last_tydni_smena'][$week] ?? '';
+                        $last_trasa = $_POST['last_tydni_trasa'][$week] ?? '';
+
+                        if ($smena_tydne != $last_smena || $trasa_tydne != $last_trasa) {
+                            if ($smena_tydne === '' && $trasa_tydne === '') {
+                                $stmt = $conn->prepare("DELETE FROM plan_smen WHERE rok=? AND tyden=? AND jmeno=?");
+                                $stmt->bind_param("iis", $currentYear, $week, $_POST['id_zam']);
+                                $stmt->execute();
+                                $stmt->close();
+                            } else {
+                                $stmt = $conn->prepare(
+                                    "INSERT INTO plan_smen (rok, tyden, smena, trasa, jmeno)
+                                    VALUES (?, ?, ?, ?, ?)
+                                    ON DUPLICATE KEY UPDATE smena=VALUES(smena), trasa=VALUES(trasa)"
+                                );
+                                $stmt->bind_param("iisss", $currentYear, $week, $smena_tydne, $trasa_tydne, $_POST['id_zam']);
+                                $stmt->execute();
+                                $stmt->close();
+                            }
                         }
                     }
-
-                    $prevWeek = $week;
-                }
                 }
 
                 // ulozime zvoleny mesic, aby po ulozeni zustal zachovany
